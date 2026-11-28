@@ -4,6 +4,7 @@ from __future__ import annotations
 from app.services.base import BaseModuleService
 from app.services.cruise_plan import CruisePlanService
 from app.services.station_deploy import StationDeployService
+from app.services.station_requisition import StationRequisitionService
 from app.services.equipment_manifest import EquipmentManifestService
 from app.services.sampling_record import SamplingRecordService
 from app.services.hydro_measure import HydroMeasureService
@@ -24,6 +25,7 @@ from app.services.results_compile import ResultsCompileService
 SERVICES: dict[str, BaseModuleService] = {
     "cruise_plan": CruisePlanService(),
     "station_deploy": StationDeployService(),
+    "station_requisition": StationRequisitionService(),
     "equipment_manifest": EquipmentManifestService(),
     "sampling_record": SamplingRecordService(),
     "hydro_measure": HydroMeasureService(),

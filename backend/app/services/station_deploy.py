@@ -51,6 +51,12 @@ class StationDeployService(BaseModuleService):
                 for crew in crew_rows:
                     if crew.get("unavailable") or crew.get("diving_aborted"):
                         return None, f"布设人「{deployer}」当前不可用（受排班/潜水中止影响）"
+            # 本次作业须凭已签收的站位领用单确认设备
+            from app.services.station_requisition import StationRequisitionService
+
+            gate = StationRequisitionService().start_gate(entry)
+            if gate:
+                return None, gate
 
         # 保存操作前快照，支持回滚
         tx_id = f"{self.MODULE}:{entry_id}:{action}:tx"
@@ -63,6 +69,13 @@ class StationDeployService(BaseModuleService):
         entry["action_timestamp"] = str(Any)
 
         store.mark_idempotent(idempotent_key)
+
+        # 确认站位时把领用单写回站位记录，便于值班领队核对设备归属
+        if action == "确认站位":
+            from app.services.station_requisition import StationRequisitionService
+
+            note = StationRequisitionService().confirm_for_station(entry)
+            entry["equipment_confirmation"] = note or "尚未关联站位领用单"
 
         return entry, f"{self.ENTITY}已{action}"
 

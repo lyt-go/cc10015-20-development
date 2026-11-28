@@ -38,6 +38,20 @@ def module_snapshot(module: str) -> dict[str, Any]:
         severe = any(r.get("status") == "恶劣海况" for r in weather_rows)
         cross["cruise_plan_approved"] = approved
         cross["severe_weather"] = severe
+        requisitions = store.rows("station_requisition")
+        cross["stations_with_equipment"] = sum(
+            1 for r in requisitions if r.get("status") in ("已签收", "已开工")
+        )
+        cross["unrequisitioned"] = [
+            r.get("站位编号")
+            for r in store.rows("station_deploy")
+            if r.get("status") in ("待布设", "已布设")
+            and not any(
+                req.get("status") in ("已签收", "已开工")
+                and str(req.get("领用站位")) in {str(r.get("站位编号")), str(r.get("id"))}
+                for req in requisitions
+            )
+        ]
     elif module == "sampling_record":
         registry_rows = store.rows("sample_registry")
         checked_in = sum(1 for r in registry_rows if r.get("status") == "已入库")
@@ -72,6 +86,35 @@ def module_snapshot(module: str) -> dict[str, Any]:
         calib_rows = store.rows("instrument_calib")
         failed_calibs = sum(1 for r in calib_rows if r.get("status") == "不合格")
         cross["failed_calibrations"] = failed_calibs
+        cross["issued_requisitions"] = sum(
+            1 for r in store.rows("station_requisition") if r.get("status") in ("已签收", "已开工")
+        )
+    elif module == "station_requisition":
+        requisitions = store.rows("station_requisition")
+        held = [r for r in requisitions if r.get("status") in ("已签收", "已开工")]
+        cross["held_count"] = len(held)
+        cross["pending_signoff"] = sum(1 for r in requisitions if r.get("status") == "待签收")
+        cross["custody"] = {
+            str(r.get("领用单号")): {
+                "station": r.get("保管站") or r.get("领用站位"),
+                "serial": r.get("出厂编号"),
+            }
+            for r in held
+        }
+        cross["pending"] = [
+            {
+                "requisition": r.get("领用单号"),
+                "station": r.get("领用站位"),
+                "serial": r.get("出厂编号"),
+                "window": r.get("领用时段"),
+                "eligible": r.get("eligible", True),
+                "block_reason": r.get("block_reason", ""),
+                "next_available": r.get("next_available", ""),
+                "alternative": r.get("alternative", ""),
+            }
+            for r in requisitions
+            if r.get("status") == "待签收"
+        ]
     elif module == "crew_schedule":
         diving_rows = store.rows("diving_ops")
         aborted_dives = sum(1 for r in diving_rows if r.get("status") == "已中止")
@@ -122,12 +165,16 @@ def cross_links() -> dict[str, Any]:
     links: list[dict[str, Any]] = []
     module_links = {
         "station_deploy": [{"target": "cruise_plan", "label": "航次计划批准状态", "field": "cruise_plan_approved", "desc": "站位布设需要在航次计划批准后进行"},
-                          {"target": "weather_obs", "label": "气象海况", "field": "severe_weather", "desc": "恶劣海况影响站位可作业性"}],
+                          {"target": "weather_obs", "label": "气象海况", "field": "severe_weather", "desc": "恶劣海况影响站位可作业性"},
+                          {"target": "station_requisition", "label": "站位领用单", "field": "stations_with_equipment", "desc": "本次作业须凭已签收的领用单确认设备"}],
+        "station_requisition": [{"target": "equipment_manifest", "label": "设备保管归属", "field": "held_count", "desc": "签收后设备清单记录实际保管站"},
+                                {"target": "station_deploy", "label": "站位开工资格", "field": "pending_signoff", "desc": "领用确认后才允许站位开始作业"}],
         "sampling_record": [{"target": "sample_registry", "label": "样品登记入库", "field": "checked_in_samples", "desc": "采样入库后自动同步样品登记状态"}],
         "hydro_measure": [{"target": "data_qc", "label": "质控流程", "field": "pending_qc_count", "desc": "上传水文剖面后自动触发质控"}],
         "bio_trawl": [{"target": "sample_registry", "label": "样品登记", "field": "synced_from", "desc": "分拣后自动登记生物样品"}],
         "sediment_sample": [{"target": "sample_registry", "label": "样品信息更新", "field": "save_method", "desc": "分割样品后更新登记信息"}],
         "instrument_calib": [{"target": "equipment_manifest", "label": "设备停用", "field": "disabled_equipment", "desc": "校准不合格自动停用设备"}],
+        "equipment_manifest": [{"target": "station_requisition", "label": "领用签出", "field": "issued_requisitions", "desc": "领用签收占用设备，归还或取消后释放下一班资格"}],
         "data_transfer": [{"target": "results_compile", "label": "成果完整度", "field": "compile_complete_count", "desc": "传输完成更新汇编数据完整度"}],
         "diving_ops": [{"target": "crew_schedule", "label": "队员可用性", "field": "unavailable_crew", "desc": "潜水中止影响人员状态"}],
         "weather_obs": [{"target": "station_deploy", "label": "站位告警", "field": "alerted_stations", "desc": "恶劣海况标记影响站位作业"}],

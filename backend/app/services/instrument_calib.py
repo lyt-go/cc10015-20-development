@@ -41,21 +41,34 @@ class InstrumentCalibService(BaseModuleService):
         # 停用仪器（不合格）时自动联动设备清单停用对应设备
         if action == "停用仪器":
             instrument_name = entry.get("仪器名称", "")
-            self._disable_equipment(instrument_name)
+            serial = str(entry.get("出厂编号") or entry.get("设备编号") or "").strip()
+            self._disable_equipment(instrument_name, serial=serial)
 
         return entry, f"{self.ENTITY}已{action}"
 
-    def _disable_equipment(self, instrument_name: str) -> None:
-        """仪器校准不合格时自动在设备清单中停用对应设备。"""
+    def _disable_equipment(self, instrument_name: str, *, serial: str = "") -> None:
+        """仪器校准不合格时自动在设备清单中停用对应设备，并释放其领用单。
+
+        同名设备必须带出厂编号才能精确定位；未带编号时保持原有的按名称停用行为。
+        """
+        from app.services.station_requisition import StationRequisitionService
+
         equip_rows = store.rows("equipment_manifest")
         for equip in equip_rows:
-            if str(equip.get("设备名称", "")).casefold() == instrument_name.casefold():
-                if equip.get("status") != "已归还":
-                    equip["status"] = "已归还"
-                    equip["pending"] = False
-                    equip["abnormal"] = True
-                    equip["calib_failed"] = True
-                    equip["calib_reason"] = f"校准不合格，仪器「{instrument_name}」已自动停用"
+            if str(equip.get("设备名称", "")).casefold() != instrument_name.casefold():
+                continue
+            if serial and str(equip.get("出厂编号", "")).strip() != serial:
+                continue
+            if equip.get("status") == "已归还":
+                continue
+            equip["status"] = "已归还"
+            equip["pending"] = False
+            equip["abnormal"] = True
+            equip["calib_failed"] = True
+            equip["calib_reason"] = f"校准不合格，仪器「{instrument_name}」已自动停用"
+            StationRequisitionService().release_for_equipment(
+                equip, f"仪器「{instrument_name}」校准不合格，设备停用"
+            )
 
     def is_instrument_calibrated(self, instrument_name: str) -> bool:
         """检查仪器是否已校准且合格。"""

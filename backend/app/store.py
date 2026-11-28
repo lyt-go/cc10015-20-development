@@ -7,7 +7,8 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Any
+from contextlib import contextmanager
+from typing import Any, Iterator
 
 from app.seed import SEED_ROWS
 
@@ -42,6 +43,16 @@ class Store:
             if key not in self._locks:
                 self._locks[key] = threading.Lock()
             return self._locks[key]
+
+    @contextmanager
+    def lock(self, key: str) -> Iterator[None]:
+        """按业务键串行化一段读改写，用于签收/归还这类不能重复的实物动作。"""
+        acquired = self._get_lock(f"biz:{key}")
+        acquired.acquire()
+        try:
+            yield
+        finally:
+            acquired.release()
 
     def module_names(self) -> list[str]:
         return sorted(self._tables)
